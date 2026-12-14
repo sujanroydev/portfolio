@@ -2,11 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthShell from "@/components/auth/AuthShell";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
 import { getSafeNextPath } from "@/lib/auth/validation";
-import {
-  getServerAuthenticatedUser,
-  isUserEmailVerified,
-} from "@/lib/supabase/server";
 import SignUpForm from "./SignUpForm";
 
 export const dynamic = "force-dynamic";
@@ -23,15 +20,15 @@ interface SignUpPageProps {
 
 export default async function SignUpPage({ searchParams }: SignUpPageProps) {
   const params = await searchParams;
-  const nextPath = getSafeNextPath(params.next, "/account");
+  const nextPath = getSafeNextPath(params.next, "/");
 
-  const { configured, user } = await getServerAuthenticatedUser();
-  if (user && isUserEmailVerified(user)) {
+  const { configured, profile } = await getCurrentSessionProfile();
+  if (profile) {
     redirect(nextPath);
   }
 
   const signInHref =
-    nextPath !== "/account"
+    nextPath !== "/"
       ? `/signin?next=${encodeURIComponent(nextPath)}`
       : "/signin";
 

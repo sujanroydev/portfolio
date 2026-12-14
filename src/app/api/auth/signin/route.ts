@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const redirectTo = getSafeNextPath(rawNext, "/account");
+  const redirectTo = getSafeNextPath(rawNext, "/");
   return applyCookies(
     authJsonResponse(
       {

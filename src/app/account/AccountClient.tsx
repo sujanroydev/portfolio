@@ -128,10 +128,22 @@ export default function AccountClient({ initialProfile }: AccountClientProps) {
     setSigningOut(true);
     setErrorMessage("");
 
+    let destination = "/";
     try {
-      await fetch("/api/auth/signout", { method: "POST" });
+      const response = await fetch("/api/auth/signout", { method: "POST" });
+      const result: unknown = await response.json();
+      if (
+        typeof result === "object" &&
+        result !== null &&
+        "redirectTo" in result &&
+        typeof result.redirectTo === "string"
+      ) {
+        destination = result.redirectTo;
+      }
+    } catch {
+      // Fall back to homepage
     } finally {
-      router.replace("/signin");
+      router.replace(destination);
       router.refresh();
     }
   }

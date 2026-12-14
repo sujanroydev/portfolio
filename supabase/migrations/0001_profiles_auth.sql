@@ -1,31 +1,56 @@
 -- =============================================================================
--- Supabase Authentication & Profiles Schema Migration
+-- Supabase Authentication, Profiles & Notifications Schema Migration
 -- =============================================================================
 
--- 1. Profiles table linked 1:1 to auth.users
+-- 1. Profiles table (supports both direct Google OAuth users and email/password users)
 CREATE TABLE IF NOT EXISTS public.profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  google_id TEXT UNIQUE,
   full_name TEXT,
-  email TEXT,
+  email TEXT UNIQUE,
   avatar_url TEXT,
-  provider TEXT,
+  provider TEXT NOT NULL DEFAULT 'email',
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  last_sign_in_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS profiles_email_idx ON public.profiles (email);
+CREATE INDEX IF NOT EXISTS profiles_google_id_idx ON public.profiles (google_id);
 
--- 2. Enable Row Level Security (RLS)
+-- 2. Notifications table linked to profiles
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'info',
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS notifications_user_created_idx
+  ON public.notifications (user_id, created_at DESC);
+
+-- 3. Enable Row Level Security (RLS)
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
 -- Restrict direct table privileges to prevent column tampering / privilege escalation
 REVOKE ALL ON public.profiles FROM anon, authenticated;
-GRANT SELECT (id, full_name, email, avatar_url, provider, created_at, updated_at)
+GRANT SELECT (id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at)
   ON public.profiles TO authenticated;
 GRANT UPDATE (full_name, avatar_url, updated_at)
   ON public.profiles TO authenticated;
 
--- 3. RLS policies: users can only read and update their own profile
+REVOKE ALL ON public.notifications FROM anon, authenticated;
+GRANT SELECT (id, user_id, title, message, type, is_read, created_at)
+  ON public.notifications TO authenticated;
+GRANT UPDATE (is_read)
+  ON public.notifications TO authenticated;
+
+-- 4. RLS policies for profiles
 DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
 CREATE POLICY "Users can view own profile"
   ON public.profiles
@@ -41,7 +66,23 @@ CREATE POLICY "Users can update own profile"
   USING (auth.uid() = id)
   WITH CHECK (auth.uid() = id);
 
--- 4. Automatically maintain updated_at on profile updates
+-- 5. RLS policies for notifications
+DROP POLICY IF EXISTS "Users can view own notifications" ON public.notifications;
+CREATE POLICY "Users can view own notifications"
+  ON public.notifications
+  FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update own notifications" ON public.notifications;
+CREATE POLICY "Users can update own notifications"
+  ON public.notifications
+  FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- 6. Automatically maintain updated_at on profile updates
 CREATE OR REPLACE FUNCTION public.set_profile_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -59,7 +100,7 @@ CREATE TRIGGER profiles_set_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.set_profile_updated_at();
 
--- 5. Automatically create a profile when a user registers in auth.users
+-- 7. Automatically create a profile when a user registers in auth.users
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -70,6 +111,7 @@ DECLARE
   extracted_name TEXT;
   extracted_avatar TEXT;
   extracted_provider TEXT;
+  verified BOOLEAN;
 BEGIN
   extracted_name := NULLIF(
     BTRIM(
@@ -98,30 +140,36 @@ BEGIN
     'email'
   );
 
+  verified := (NEW.email_confirmed_at IS NOT NULL OR NEW.confirmed_at IS NOT NULL);
+
   INSERT INTO public.profiles (
     id,
     full_name,
     email,
     avatar_url,
     provider,
+    email_verified,
+    last_sign_in_at,
     created_at,
     updated_at
   )
   VALUES (
     NEW.id,
     extracted_name,
-    NEW.email,
+    LOWER(NEW.email),
     extracted_avatar,
     extracted_provider,
+    verified,
+    NEW.last_sign_in_at,
     COALESCE(NEW.created_at, NOW()),
     NOW()
   )
-  ON CONFLICT (id) DO UPDATE
+  ON CONFLICT (email) DO UPDATE
   SET
-    email = EXCLUDED.email,
-    provider = EXCLUDED.provider,
     full_name = COALESCE(public.profiles.full_name, EXCLUDED.full_name),
     avatar_url = COALESCE(public.profiles.avatar_url, EXCLUDED.avatar_url),
+    email_verified = (public.profiles.email_verified OR EXCLUDED.email_verified),
+    last_sign_in_at = COALESCE(EXCLUDED.last_sign_in_at, public.profiles.last_sign_in_at),
     updated_at = NOW();
 
   RETURN NEW;
@@ -134,7 +182,7 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_new_user();
 
--- 6. Keep profile metadata synchronized when auth.users is updated
+-- 8. Keep profile metadata synchronized when auth.users is updated
 CREATE OR REPLACE FUNCTION public.handle_user_updated()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -145,6 +193,7 @@ DECLARE
   extracted_name TEXT;
   extracted_avatar TEXT;
   extracted_provider TEXT;
+  verified BOOLEAN;
 BEGIN
   extracted_name := NULLIF(
     BTRIM(
@@ -174,17 +223,24 @@ BEGIN
     'email'
   );
 
+  verified := (NEW.email_confirmed_at IS NOT NULL OR NEW.confirmed_at IS NOT NULL);
+
   UPDATE public.profiles
   SET
-    email = NEW.email,
-    provider = extracted_provider,
+    email = LOWER(NEW.email),
+    provider = CASE
+      WHEN public.profiles.google_id IS NOT NULL THEN public.profiles.provider
+      ELSE extracted_provider
+    END,
     full_name = COALESCE(extracted_name, public.profiles.full_name),
     avatar_url = CASE
       WHEN NEW.raw_user_meta_data ? 'avatar_url' THEN extracted_avatar
       ELSE COALESCE(extracted_avatar, public.profiles.avatar_url)
     END,
+    email_verified = (public.profiles.email_verified OR verified),
+    last_sign_in_at = COALESCE(NEW.last_sign_in_at, public.profiles.last_sign_in_at),
     updated_at = NOW()
-  WHERE id = NEW.id;
+  WHERE id = NEW.id OR email = LOWER(NEW.email);
 
   RETURN NEW;
 END;
@@ -192,26 +248,30 @@ $$;
 
 DROP TRIGGER IF EXISTS on_auth_user_updated ON auth.users;
 CREATE TRIGGER on_auth_user_updated
-  AFTER UPDATE OF email, raw_user_meta_data, raw_app_meta_data ON auth.users
+  AFTER UPDATE OF email, email_confirmed_at, last_sign_in_at, raw_user_meta_data, raw_app_meta_data ON auth.users
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_user_updated();
 
--- 7. Backfill profiles for any pre-existing auth.users rows
+-- 9. Backfill profiles for any pre-existing auth.users rows
 INSERT INTO public.profiles (
   id,
   full_name,
   email,
   avatar_url,
   provider,
+  email_verified,
+  last_sign_in_at,
   created_at,
   updated_at
 )
 SELECT
   u.id,
   NULLIF(BTRIM(COALESCE(u.raw_user_meta_data ->> 'full_name', u.raw_user_meta_data ->> 'name', '')), ''),
-  u.email,
+  LOWER(u.email),
   NULLIF(BTRIM(COALESCE(u.raw_user_meta_data ->> 'avatar_url', u.raw_user_meta_data ->> 'picture', '')), ''),
   COALESCE(NULLIF(u.raw_app_meta_data ->> 'provider', ''), 'email'),
+  (u.email_confirmed_at IS NOT NULL OR u.confirmed_at IS NOT NULL),
+  u.last_sign_in_at,
   COALESCE(u.created_at, NOW()),
   NOW()
 FROM auth.users AS u

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { authJsonResponse, isSameOrigin } from "@/lib/auth/security";
+import { AUTH_SESSION_COOKIE, OAUTH_STATE_COOKIE } from "@/lib/auth/session";
 import { AUTH_COOKIE_OPTIONS } from "@/lib/supabase/cookies";
 import { createRouteSupabaseClient } from "@/lib/supabase/server";
 
@@ -12,22 +13,24 @@ export async function POST(request: NextRequest) {
   }
 
   const client = createRouteSupabaseClient(request);
-  if (!client) {
-    return authJsonResponse(
-      { message: "Signed out.", redirectTo: "/signin" },
-      200,
-    );
+  if (client) {
+    await client.supabase.auth.signOut({ scope: "local" });
   }
 
-  const { supabase, applyCookies } = client;
-  await supabase.auth.signOut({ scope: "local" });
-
-  const response = applyCookies(
-    authJsonResponse(
-      { message: "Signed out successfully.", redirectTo: "/signin" },
-      200,
-    ),
+  const baseResponse = authJsonResponse(
+    { message: "Signed out successfully.", redirectTo: "/" },
+    200,
   );
+  const response = client ? client.applyCookies(baseResponse) : baseResponse;
+
+  response.cookies.set(AUTH_SESSION_COOKIE, "", {
+    ...AUTH_COOKIE_OPTIONS,
+    maxAge: 0,
+  });
+  response.cookies.set(OAUTH_STATE_COOKIE, "", {
+    ...AUTH_COOKIE_OPTIONS,
+    maxAge: 0,
+  });
 
   // Defensively clear any remaining Supabase auth cookies.
   for (const cookie of request.cookies.getAll()) {

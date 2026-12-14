@@ -2,10 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthShell from "@/components/auth/AuthShell";
-import {
-  getServerAuthenticatedUser,
-  isUserEmailVerified,
-} from "@/lib/supabase/server";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
 import ForgotPasswordForm from "./ForgotPasswordForm";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +14,9 @@ export const metadata: Metadata = {
 };
 
 export default async function ForgotPasswordPage() {
-  const { configured, user } = await getServerAuthenticatedUser();
-  if (user && isUserEmailVerified(user)) {
-    redirect("/account");
+  const { configured, profile } = await getCurrentSessionProfile();
+  if (profile) {
+    redirect("/");
   }
 
   return (

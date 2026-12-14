@@ -2,11 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthShell from "@/components/auth/AuthShell";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
 import { getSafeNextPath } from "@/lib/auth/validation";
-import {
-  getServerAuthenticatedUser,
-  isUserEmailVerified,
-} from "@/lib/supabase/server";
 import SignInForm from "./SignInForm";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +20,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   oauth_missing_code: "The Google authentication response was incomplete.",
   oauth_exchange_failed:
     "Could not verify your Google sign-in session. Please try again.",
+  oauth_profile_failed:
+    "Signed in with Google, but failed to save your profile to Supabase.",
   oauth_provider: "Unsupported authentication provider requested.",
   rate_limited: "Too many sign-in attempts. Please wait a moment and try again.",
   auth_unconfigured: "Authentication is not configured yet.",
@@ -38,10 +37,10 @@ interface SignInPageProps {
 
 export default async function SignInPage({ searchParams }: SignInPageProps) {
   const params = await searchParams;
-  const nextPath = getSafeNextPath(params.next, "/account");
+  const nextPath = getSafeNextPath(params.next, "/");
 
-  const { configured, user } = await getServerAuthenticatedUser();
-  if (user && isUserEmailVerified(user)) {
+  const { configured, profile } = await getCurrentSessionProfile();
+  if (profile) {
     redirect(nextPath);
   }
 
@@ -53,7 +52,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         : "";
 
   const signUpHref =
-    nextPath !== "/account"
+    nextPath !== "/"
       ? `/signup?next=${encodeURIComponent(nextPath)}`
       : "/signup";
 
