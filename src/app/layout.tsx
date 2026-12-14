@@ -1,19 +1,19 @@
 import "./globals.css";
-import { Inter, Poppins } from "next/font/google";
+// import { Inter, Poppins } from "next/font/google";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-const poppins = Poppins({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  variable: "--font-poppins",
-  display: "swap",
-});
+// const inter = Inter({
+//   subsets: ["latin"],
+//   variable: "--font-inter",
+//   display: "swap",
+// });
+// const poppins = Poppins({
+//   subsets: ["latin"],
+//   weight: ["400", "600", "700"],
+//   variable: "--font-poppins",
+//   display: "swap",
+// });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://sujanroy.in"),
@@ -48,14 +48,15 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en">
       <head>
         <link
           rel="stylesheet"
           href="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/devicon.min.css"
         />
       </head>
-      <body className={`${inter.variable} ${poppins.variable}`}>{children}</body>
+      {/* <body className={`${inter.variable} ${poppins.variable}`}>{children}</body> */}
+      <body>{children}</body>
     </html>
   );
 }
