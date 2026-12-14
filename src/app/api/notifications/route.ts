@@ -4,9 +4,10 @@ import {
   isAuthRateLimited,
   isSameOrigin,
 } from "@/lib/auth/security";
-import { getCurrentSessionProfile } from "@/lib/auth/session";
-import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  getCurrentSessionProfile,
+  getSessionDbClient,
+} from "@/lib/auth/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +22,7 @@ export async function GET() {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
-  const db =
-    sessionVia === "oauth_cookie"
-      ? createAdminSupabaseClient()
-      : await createServerSupabaseClient();
+  const db = await getSessionDbClient(sessionVia);
 
   if (!db) {
     return authJsonResponse({ notifications: [], unreadCount: 0 }, 200);
@@ -90,10 +88,7 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const db =
-    sessionVia === "oauth_cookie"
-      ? createAdminSupabaseClient()
-      : await createServerSupabaseClient();
+  const db = await getSessionDbClient(sessionVia);
 
   if (!db) {
     return authJsonResponse(

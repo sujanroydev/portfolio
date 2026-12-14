@@ -313,6 +313,17 @@ export default function NavbarUserMenu({
 
           <div className="space-y-1 p-2">
             <Link
+              href="/updates"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-slate-200 no-underline transition hover:bg-white/[0.07] hover:text-white"
+            >
+              <span>Updates &amp; Follow</span>
+              <span aria-hidden="true" className="text-xs text-slate-400">
+                →
+              </span>
+            </Link>
+            <Link
               href="/account"
               role="menuitem"
               onClick={() => setOpen(false)}

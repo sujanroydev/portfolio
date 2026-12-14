@@ -202,6 +202,15 @@ export function verifySessionFromRequest(
   return verifySignedSessionToken(token);
 }
 
+export async function getSessionDbClient(
+  sessionVia: "oauth_cookie" | "supabase_auth",
+) {
+  if (sessionVia === "oauth_cookie") {
+    return createAdminSupabaseClient();
+  }
+  return await createServerSupabaseClient();
+}
+
 export async function getCurrentSessionProfile(): Promise<{
   configured: boolean;
   profile: Profile | null;

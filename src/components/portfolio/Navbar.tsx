@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import NavbarUserMenu, {
   type NavbarUserSummary,
@@ -94,6 +95,15 @@ export default function Navbar({
             </a>
           </li>
         ))}
+        <li>
+          <Link
+            href="/updates"
+            className="block py-2.5 text-[0.95rem] text-white no-underline transition-colors duration-300 hover:text-accent md:py-0"
+            onClick={() => setMenuOpen(false)}
+          >
+            Updates
+          </Link>
+        </li>
       </ul>
     </nav>
   );

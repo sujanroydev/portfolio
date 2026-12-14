@@ -276,3 +276,95 @@ SELECT
   NOW()
 FROM auth.users AS u
 ON CONFLICT (id) DO NOTHING;
+
+
+-- =============================================================================
+-- 10. Followers, Web Push Subscriptions & Published Updates
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS public.followers (
+  user_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  push_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx
+  ON public.push_subscriptions (user_id);
+
+CREATE TABLE IF NOT EXISTS public.updates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  link_url TEXT,
+  send_email BOOLEAN NOT NULL DEFAULT FALSE,
+  send_push BOOLEAN NOT NULL DEFAULT FALSE,
+  emails_sent INTEGER NOT NULL DEFAULT 0,
+  pushes_sent INTEGER NOT NULL DEFAULT 0,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS updates_published_idx
+  ON public.updates (published_at DESC);
+
+ALTER TABLE public.followers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.updates ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.followers FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.followers TO authenticated;
+
+REVOKE ALL ON public.push_subscriptions FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.push_subscriptions TO authenticated;
+
+REVOKE ALL ON public.updates FROM anon, authenticated;
+GRANT SELECT (id, title, body, link_url, published_at, created_at)
+  ON public.updates TO anon, authenticated;
+
+DROP POLICY IF EXISTS "Users can manage own follow status" ON public.followers;
+CREATE POLICY "Users can manage own follow status"
+  ON public.followers
+  FOR ALL
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can manage own push subscriptions" ON public.push_subscriptions;
+CREATE POLICY "Users can manage own push subscriptions"
+  ON public.push_subscriptions
+  FOR ALL
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Anyone can read published updates" ON public.updates;
+CREATE POLICY "Anyone can read published updates"
+  ON public.updates
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP TRIGGER IF EXISTS followers_set_updated_at ON public.followers;
+CREATE TRIGGER followers_set_updated_at
+  BEFORE UPDATE ON public.followers
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_profile_updated_at();
+
+DROP TRIGGER IF EXISTS push_subscriptions_set_updated_at ON public.push_subscriptions;
+CREATE TRIGGER push_subscriptions_set_updated_at
+  BEFORE UPDATE ON public.push_subscriptions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_profile_updated_at();

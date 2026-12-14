@@ -21,6 +21,27 @@ export interface UserNotification {
   created_at: string;
 }
 
+export interface FollowPreferences {
+  following: boolean;
+  emailEnabled: boolean;
+  pushEnabled: boolean;
+  hasPushSubscription: boolean;
+  followerCount: number;
+}
+
+export interface PortfolioUpdate {
+  id: string;
+  title: string;
+  body: string;
+  link_url: string | null;
+  send_email?: boolean;
+  send_push?: boolean;
+  emails_sent?: number;
+  pushes_sent?: number;
+  published_at: string;
+  created_at: string;
+}
+
 export interface AuthUserSummary {
   id: string;
   email: string;
