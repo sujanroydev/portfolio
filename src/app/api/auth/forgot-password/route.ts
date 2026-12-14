@@ -1,13 +1,13 @@
 import type { NextRequest } from "next/server";
+import { issueAndSendEmailOtp } from "@/lib/auth/otp";
 import {
   authJsonResponse,
   getAuthClientIp,
-  getCanonicalSiteUrl,
   isAuthRateLimited,
   isSameOrigin,
 } from "@/lib/auth/security";
 import { normalizeEmail, validateEmail } from "@/lib/auth/validation";
-import { createRouteSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,10 +20,10 @@ export async function POST(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const client = createRouteSupabaseClient(request);
-  if (!client) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
-      { message: "Authentication is not configured yet." },
+      { message: "Authentication database is not configured yet." },
       503,
     );
   }
@@ -31,7 +31,10 @@ export async function POST(request: NextRequest) {
   const clientIp = getAuthClientIp(request);
   if (isAuthRateLimited("forgot-ip", clientIp, FORGOT_IP_LIMIT)) {
     return authJsonResponse(
-      { message: "Too many password reset requests. Please wait before trying again." },
+      {
+        message:
+          "Too many password reset requests. Please wait before trying again.",
+      },
       429,
     );
   }
@@ -58,34 +61,37 @@ export async function POST(request: NextRequest) {
   const email = normalizeEmail(rawEmail);
   if (isAuthRateLimited("forgot-email", email, FORGOT_EMAIL_LIMIT)) {
     return authJsonResponse(
-      { message: "Too many reset requests for this email. Please wait before trying again." },
+      {
+        message:
+          "Too many reset requests for this email. Please wait before trying again.",
+      },
       429,
     );
   }
 
-  const siteUrl = getCanonicalSiteUrl(request);
-  const { supabase, applyCookies } = client;
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("full_name, email_verified")
+    .eq("email", email)
+    .maybeSingle();
 
-  const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${siteUrl}/auth/verify?next=${encodeURIComponent("/reset-password")}`,
-  });
-
-  if (error && error.status === 429) {
-    return applyCookies(
-      authJsonResponse(
-        { message: "Please wait a moment before requesting another reset link." },
-        429,
-      ),
-    );
+  if (profile && profile.email_verified) {
+    const result = await issueAndSendEmailOtp({
+      email,
+      fullName: profile.full_name,
+      purpose: "password_reset",
+    });
+    if (!result.ok && result.status === 503) {
+      return authJsonResponse({ message: result.message }, 503);
+    }
   }
 
-  return applyCookies(
-    authJsonResponse(
-      {
-        message:
-          "If an account exists for that email address, a password reset link has been sent from hello@sujanroy.in.",
-      },
-      200,
-    ),
+  return authJsonResponse(
+    {
+      email,
+      message:
+        "If an account exists for that email address, a 6-digit password reset code has been sent from hello@sujanroy.in.",
+    },
+    200,
   );
 }

@@ -4,10 +4,8 @@ import {
   isAuthRateLimited,
   isSameOrigin,
 } from "@/lib/auth/security";
-import {
-  getCurrentSessionProfile,
-  getSessionDbClient,
-} from "@/lib/auth/session";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,18 +15,17 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET() {
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
-  const db = await getSessionDbClient(sessionVia);
-
-  if (!db) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse({ notifications: [], unreadCount: 0 }, 200);
   }
 
-  const { data, error } = await db
+  const { data, error } = await admin
     .from("notifications")
     .select("id, user_id, title, message, type, is_read, created_at")
     .eq("user_id", profile.id)
@@ -53,8 +50,8 @@ export async function PATCH(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
@@ -88,16 +85,15 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const db = await getSessionDbClient(sessionVia);
-
-  if (!db) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
       { message: "Notifications service unavailable." },
       503,
     );
   }
 
-  const query = db
+  const query = admin
     .from("notifications")
     .update({ is_read: true })
     .eq("user_id", profile.id);

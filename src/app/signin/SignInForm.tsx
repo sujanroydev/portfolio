@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import PasswordInput from "@/components/auth/PasswordInput";
-import ResendVerificationBox from "@/components/auth/ResendVerificationBox";
+import VerifyOtpForm from "@/components/auth/VerifyOtpForm";
 import { normalizeEmail, validateEmail } from "@/lib/auth/validation";
 
 interface SignInFormProps {
@@ -198,9 +198,13 @@ export default function SignInForm({
       {unverifiedEmail !== null && (
         <div className="pt-1">
           <p className="mb-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-            Need a fresh verification link?
+            Verify your email with a 6-digit code:
           </p>
-          <ResendVerificationBox initialEmail={unverifiedEmail} compact />
+          <VerifyOtpForm
+            initialEmail={unverifiedEmail}
+            nextPath={nextPath}
+            compact
+          />
         </div>
       )}
     </div>

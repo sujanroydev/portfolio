@@ -1,10 +1,6 @@
 import type { Metadata } from "next";
-import {
-  getCurrentSessionProfile,
-  getSessionDbClient,
-} from "@/lib/auth/session";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { FollowPreferences, PortfolioUpdate } from "@/types/auth";
 import UpdatesClient from "./UpdatesClient";
 
@@ -17,28 +13,22 @@ export const metadata: Metadata = {
 };
 
 export default async function UpdatesPage() {
-  const { profile, unreadNotifications, sessionVia } =
-    await getCurrentSessionProfile();
-
+  const { profile, unreadNotifications } = await getCurrentSessionProfile();
   const admin = createAdminSupabaseClient();
-  const publicDb = admin ?? (await createServerSupabaseClient());
 
   let updates: PortfolioUpdate[] = [];
   let followerCount = 0;
 
-  if (publicDb) {
-    const { data } = await publicDb
-      .from("updates")
-      .select("id, title, body, link_url, published_at, created_at")
-      .order("published_at", { ascending: false })
-      .limit(30);
-    updates = data ?? [];
-  }
-
   if (admin) {
-    const { count } = await admin
-      .from("followers")
-      .select("user_id", { count: "exact", head: true });
+    const [{ data: updateRows }, { count }] = await Promise.all([
+      admin
+        .from("updates")
+        .select("id, title, body, link_url, published_at, created_at")
+        .order("published_at", { ascending: false })
+        .limit(30),
+      admin.from("followers").select("user_id", { count: "exact", head: true }),
+    ]);
+    updates = updateRows ?? [];
     followerCount = count ?? 0;
   }
 
@@ -50,29 +40,26 @@ export default async function UpdatesPage() {
     followerCount,
   };
 
-  if (profile && sessionVia) {
-    const userDb = await getSessionDbClient(sessionVia);
-    if (userDb) {
-      const [{ data: followRow }, { count: pushCount }] = await Promise.all([
-        userDb
-          .from("followers")
-          .select("user_id, email_enabled, push_enabled")
-          .eq("user_id", profile.id)
-          .maybeSingle(),
-        userDb
-          .from("push_subscriptions")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", profile.id),
-      ]);
+  if (profile && admin) {
+    const [{ data: followRow }, { count: pushCount }] = await Promise.all([
+      admin
+        .from("followers")
+        .select("user_id, email_enabled, push_enabled")
+        .eq("user_id", profile.id)
+        .maybeSingle(),
+      admin
+        .from("push_subscriptions")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", profile.id),
+    ]);
 
-      initialFollow = {
-        following: Boolean(followRow),
-        emailEnabled: followRow ? Boolean(followRow.email_enabled) : true,
-        pushEnabled: followRow ? Boolean(followRow.push_enabled) : true,
-        hasPushSubscription: (pushCount ?? 0) > 0,
-        followerCount,
-      };
-    }
+    initialFollow = {
+      following: Boolean(followRow),
+      emailEnabled: followRow ? Boolean(followRow.email_enabled) : true,
+      pushEnabled: followRow ? Boolean(followRow.push_enabled) : true,
+      hasPushSubscription: (pushCount ?? 0) > 0,
+      followerCount,
+    };
   }
 
   const initialUser = profile

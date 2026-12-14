@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { verifyPassword } from "@/lib/auth/password";
 import {
   authJsonResponse,
   getAuthClientIp,
@@ -6,15 +7,17 @@ import {
   isSameOrigin,
 } from "@/lib/auth/security";
 import {
+  AUTH_SESSION_COOKIE,
+  createSignedSessionToken,
+  getSessionCookieOptions,
+} from "@/lib/auth/session";
+import {
   getSafeNextPath,
   normalizeEmail,
   PASSWORD_MAX_LENGTH,
   validateEmail,
 } from "@/lib/auth/validation";
-import {
-  createRouteSupabaseClient,
-  isUserEmailVerified,
-} from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,10 +30,10 @@ export async function POST(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const client = createRouteSupabaseClient(request);
-  if (!client) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
-      { message: "Authentication is not configured yet." },
+      { message: "Authentication database is not configured yet." },
       503,
     );
   }
@@ -85,68 +88,65 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { supabase, applyCookies } = client;
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
+  const { data: profile, error: lookupError } = await admin
+    .from("profiles")
+    .select("id, email, password_hash, email_verified, provider")
+    .eq("email", email)
+    .maybeSingle();
 
-  if (error) {
-    const normalizedMessage = error.message.toLowerCase();
-    if (
-      error.code === "email_not_confirmed" ||
-      normalizedMessage.includes("email not confirmed")
-    ) {
-      return applyCookies(
-        authJsonResponse(
-          {
-            code: "EMAIL_NOT_VERIFIED",
-            email,
-            message:
-              "Your email address is not verified yet. Check your inbox or resend the verification email.",
-          },
-          403,
-        ),
-      );
-    }
-
-    if (error.status === 429) {
-      return applyCookies(
-        authJsonResponse(
-          { message: "Too many sign-in attempts. Please wait before trying again." },
-          429,
-        ),
-      );
-    }
-
-    return applyCookies(
-      authJsonResponse({ message: "Invalid email or password." }, 401),
+  if (lookupError) {
+    return authJsonResponse(
+      { message: "Could not reach authentication database." },
+      500,
     );
   }
 
-  if (!data.user || !isUserEmailVerified(data.user)) {
-    await supabase.auth.signOut({ scope: "local" });
-    return applyCookies(
-      authJsonResponse(
-        {
-          code: "EMAIL_NOT_VERIFIED",
-          email,
-          message:
-            "Your email address is not verified yet. Check your inbox or resend the verification email.",
-        },
-        403,
-      ),
+  const passwordValid = verifyPassword(password, profile?.password_hash);
+  if (!profile || !passwordValid) {
+    return authJsonResponse({ message: "Invalid email or password." }, 401);
+  }
+
+  if (!profile.email_verified) {
+    return authJsonResponse(
+      {
+        code: "EMAIL_NOT_VERIFIED",
+        email,
+        message:
+          "Your email address is not verified yet. Enter the 6-digit verification code or resend a new code.",
+      },
+      403,
     );
   }
+
+  const session = createSignedSessionToken(
+    profile.id,
+    profile.provider || "email",
+  );
+  if (!session) {
+    return authJsonResponse(
+      { message: "Session signing secret is not configured." },
+      503,
+    );
+  }
+
+  const now = new Date().toISOString();
+  await admin
+    .from("profiles")
+    .update({ last_sign_in_at: now, updated_at: now })
+    .eq("id", profile.id);
 
   const redirectTo = getSafeNextPath(rawNext, "/");
-  return applyCookies(
-    authJsonResponse(
-      {
-        message: "Signed in successfully.",
-        redirectTo,
-      },
-      200,
-    ),
+  const response = authJsonResponse(
+    {
+      message: "Signed in successfully.",
+      redirectTo,
+    },
+    200,
   );
+  response.cookies.set(
+    AUTH_SESSION_COOKIE,
+    session.token,
+    getSessionCookieOptions(),
+  );
+  return response;
 }

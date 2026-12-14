@@ -4,10 +4,7 @@ import {
   isAuthRateLimited,
   isSameOrigin,
 } from "@/lib/auth/security";
-import {
-  getCurrentSessionProfile,
-  getSessionDbClient,
-} from "@/lib/auth/session";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -16,7 +13,7 @@ export const dynamic = "force-dynamic";
 const FOLLOW_RATE_LIMIT = 20;
 
 export async function GET() {
-  const { profile, sessionVia } = await getCurrentSessionProfile();
+  const { profile } = await getCurrentSessionProfile();
   const admin = createAdminSupabaseClient();
 
   let followerCount = 0;
@@ -27,25 +24,10 @@ export async function GET() {
     followerCount = count ?? 0;
   }
 
-  if (!profile || !sessionVia) {
+  if (!profile || !admin) {
     return authJsonResponse(
       {
-        authenticated: false,
-        following: false,
-        emailEnabled: true,
-        pushEnabled: true,
-        hasPushSubscription: false,
-        followerCount,
-      },
-      200,
-    );
-  }
-
-  const db = await getSessionDbClient(sessionVia);
-  if (!db) {
-    return authJsonResponse(
-      {
-        authenticated: true,
+        authenticated: Boolean(profile),
         following: false,
         emailEnabled: true,
         pushEnabled: true,
@@ -57,12 +39,12 @@ export async function GET() {
   }
 
   const [{ data: followRow }, { count: pushCount }] = await Promise.all([
-    db
+    admin
       .from("followers")
       .select("user_id, email_enabled, push_enabled")
       .eq("user_id", profile.id)
       .maybeSingle(),
-    db
+    admin
       .from("push_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("user_id", profile.id),
@@ -86,8 +68,8 @@ export async function POST(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Sign in to follow updates." }, 401);
   }
 
@@ -108,15 +90,15 @@ export async function POST(request: NextRequest) {
     // Allow empty JSON body to simply follow with defaults
   }
 
-  const db = await getSessionDbClient(sessionVia);
-  if (!db) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
       { message: "Database is not configured." },
       503,
     );
   }
 
-  const { data: existing } = await db
+  const { data: existing } = await admin
     .from("followers")
     .select("user_id, email_enabled, push_enabled")
     .eq("user_id", profile.id)
@@ -136,7 +118,7 @@ export async function POST(request: NextRequest) {
         : true;
 
   const now = new Date().toISOString();
-  const { error } = await db.from("followers").upsert(
+  const { error } = await admin.from("followers").upsert(
     {
       user_id: profile.id,
       email_enabled: emailEnabled,
@@ -154,17 +136,14 @@ export async function POST(request: NextRequest) {
   }
 
   if (!existing) {
-    const admin = createAdminSupabaseClient();
-    if (admin) {
-      await admin.from("notifications").insert({
-        user_id: profile.id,
-        title: "You are now following Sujan",
-        message:
-          "You will receive updates according to your email and push preferences.",
-        type: "info",
-        is_read: false,
-      });
-    }
+    await admin.from("notifications").insert({
+      user_id: profile.id,
+      title: "You are now following Sujan",
+      message:
+        "You will receive updates according to your email and push preferences.",
+      type: "info",
+      is_read: false,
+    });
   }
 
   return authJsonResponse(
@@ -185,20 +164,20 @@ export async function DELETE(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
-  const db = await getSessionDbClient(sessionVia);
-  if (!db) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
       { message: "Database is not configured." },
       503,
     );
   }
 
-  const { error } = await db
+  const { error } = await admin
     .from("followers")
     .delete()
     .eq("user_id", profile.id);

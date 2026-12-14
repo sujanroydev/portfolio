@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import PasswordInput from "@/components/auth/PasswordInput";
-import ResendVerificationBox from "@/components/auth/ResendVerificationBox";
+import VerifyOtpForm from "@/components/auth/VerifyOtpForm";
 import {
   evaluatePasswordPolicy,
   normalizeEmail,
@@ -140,18 +140,18 @@ export default function SignUpForm({ configured, nextPath }: SignUpFormProps) {
           role="status"
           className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-200"
         >
-          <p className="font-semibold">Verify your email address</p>
+          <p className="font-semibold">Check your email for the OTP</p>
           <p className="mt-1">{successMessage}</p>
         </div>
 
-        <ResendVerificationBox initialEmail={createdEmail} compact />
+        <VerifyOtpForm initialEmail={createdEmail} nextPath={nextPath} />
 
         <div className="pt-1 text-center">
           <Link
             href="/signin"
             className="text-sm font-semibold text-teal-700 no-underline hover:underline dark:text-accent"
           >
-            Go to sign in →
+            Back to sign in →
           </Link>
         </div>
       </div>

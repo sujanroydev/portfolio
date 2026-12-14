@@ -1,13 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
-import { AUTH_COOKIE_OPTIONS } from "@/lib/supabase/cookies";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import {
-  createServerSupabaseClient,
-  isUserEmailVerified,
-} from "@/lib/supabase/server";
+import { AUTH_COOKIE_OPTIONS } from "@/lib/supabase/cookies";
 import type { Profile } from "@/types/auth";
 
 export const AUTH_SESSION_COOKIE = "portfolio_auth_session";
@@ -18,7 +14,6 @@ export const OAUTH_STATE_DURATION = 60 * 10; // 10 minutes
 export interface VerifiedSession {
   userId: string;
   provider: string;
-  via: "oauth_cookie" | "supabase_auth";
 }
 
 interface SessionPayload {
@@ -148,7 +143,6 @@ export function verifySignedSessionToken(
   return {
     userId: payload.sub,
     provider: payload.provider,
-    via: "oauth_cookie",
   };
 }
 
@@ -202,15 +196,6 @@ export function verifySessionFromRequest(
   return verifySignedSessionToken(token);
 }
 
-export async function getSessionDbClient(
-  sessionVia: "oauth_cookie" | "supabase_auth",
-) {
-  if (sessionVia === "oauth_cookie") {
-    return createAdminSupabaseClient();
-  }
-  return await createServerSupabaseClient();
-}
-
 export function isOwnerProfile(profile: Profile | null | undefined): boolean {
   return profile?.role === "owner";
 }
@@ -219,130 +204,47 @@ export async function getCurrentSessionProfile(): Promise<{
   configured: boolean;
   profile: Profile | null;
   unreadNotifications: number;
-  sessionVia: "oauth_cookie" | "supabase_auth" | null;
 }> {
-  const configured = isSupabaseConfigured();
+  const configured =
+    isSupabaseConfigured() && Boolean(createAdminSupabaseClient());
   const cookieStore = await cookies();
-  const oauthToken = cookieStore.get(AUTH_SESSION_COOKIE)?.value;
-  const verifiedOAuth = verifySignedSessionToken(oauthToken);
+  const sessionToken = cookieStore.get(AUTH_SESSION_COOKIE)?.value;
+  const verified = verifySignedSessionToken(sessionToken);
 
-  if (verifiedOAuth) {
-    const admin = createAdminSupabaseClient();
-    if (!admin) {
-      return {
-        configured,
-        profile: null,
-        unreadNotifications: 0,
-        sessionVia: null,
-      };
-    }
-
-    const { data: profile } = await admin
-      .from("profiles")
-      .select(
-        "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
-      )
-      .eq("id", verifiedOAuth.userId)
-      .maybeSingle();
-
-    if (!profile) {
-      return {
-        configured,
-        profile: null,
-        unreadNotifications: 0,
-        sessionVia: null,
-      };
-    }
-
-    const { count } = await admin
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", profile.id)
-      .eq("is_read", false);
-
-    return {
-      configured,
-      profile,
-      unreadNotifications: count ?? 0,
-      sessionVia: "oauth_cookie",
-    };
-  }
-
-  // Fast exit for unauthenticated visitors with no Supabase auth cookies.
-  const hasSupabaseCookie = cookieStore
-    .getAll()
-    .some((cookie) => cookie.name.startsWith("sb-"));
-  if (!hasSupabaseCookie || !configured) {
+  if (!verified) {
     return {
       configured,
       profile: null,
       unreadNotifications: 0,
-      sessionVia: null,
     };
   }
 
-  const supabase = await createServerSupabaseClient();
-  if (!supabase) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return {
       configured: false,
       profile: null,
       unreadNotifications: 0,
-      sessionVia: null,
     };
   }
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error || !user || !isUserEmailVerified(user)) {
-    return {
-      configured,
-      profile: null,
-      unreadNotifications: 0,
-      sessionVia: null,
-    };
-  }
-
-  const { data: dbProfile } = await supabase
+  const { data: profile } = await admin
     .from("profiles")
     .select(
       "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
     )
-    .eq("id", user.id)
+    .eq("id", verified.userId)
     .maybeSingle();
 
-  const metadataName =
-    typeof user.user_metadata?.full_name === "string"
-      ? user.user_metadata.full_name
-      : typeof user.user_metadata?.name === "string"
-        ? user.user_metadata.name
-        : null;
-  const metadataAvatar =
-    typeof user.user_metadata?.avatar_url === "string"
-      ? user.user_metadata.avatar_url
-      : typeof user.user_metadata?.picture === "string"
-        ? user.user_metadata.picture
-        : null;
-  const authProvider =
-    typeof user.app_metadata?.provider === "string"
-      ? user.app_metadata.provider
-      : "email";
+  if (!profile || !profile.email_verified) {
+    return {
+      configured,
+      profile: null,
+      unreadNotifications: 0,
+    };
+  }
 
-  const profile: Profile = dbProfile ?? {
-    id: user.id,
-    full_name: metadataName,
-    email: user.email ?? null,
-    avatar_url: metadataAvatar,
-    provider: authProvider,
-    role: "user",
-    email_verified: true,
-    created_at: user.created_at,
-    updated_at: user.updated_at ?? user.created_at,
-  };
-
-  const { count } = await supabase
+  const { count } = await admin
     .from("notifications")
     .select("id", { count: "exact", head: true })
     .eq("user_id", profile.id)
@@ -352,6 +254,5 @@ export async function getCurrentSessionProfile(): Promise<{
     configured,
     profile,
     unreadNotifications: count ?? 0,
-    sessionVia: "supabase_auth",
   };
 }

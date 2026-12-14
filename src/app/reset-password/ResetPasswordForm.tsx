@@ -3,13 +3,27 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import PasswordInput from "@/components/auth/PasswordInput";
-import { evaluatePasswordPolicy } from "@/lib/auth/validation";
+import {
+  evaluatePasswordPolicy,
+  normalizeEmail,
+  validateEmail,
+} from "@/lib/auth/validation";
 
-export default function ResetPasswordForm() {
+interface ResetPasswordFormProps {
+  initialEmail?: string;
+}
+
+export default function ResetPasswordForm({
+  initialEmail = "",
+}: ResetPasswordFormProps) {
   const router = useRouter();
+  const [email, setEmail] = useState(initialEmail);
+  const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    otp?: string;
     password?: string;
     confirmPassword?: string;
   }>({});
@@ -23,7 +37,21 @@ export default function ResetPasswordForm() {
     event.preventDefault();
     if (submitting) return;
 
-    const nextErrors: { password?: string; confirmPassword?: string } = {};
+    const nextErrors: {
+      email?: string;
+      otp?: string;
+      password?: string;
+      confirmPassword?: string;
+    } = {};
+
+    const emailErr = validateEmail(email);
+    if (emailErr) nextErrors.email = emailErr;
+
+    const cleanOtp = otp.replace(/\D/g, "").slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      nextErrors.otp = "Enter the 6-digit reset code from your email.";
+    }
+
     if (!policy.valid) {
       nextErrors.password = policy.error ?? "Password does not meet requirements.";
     }
@@ -31,7 +59,12 @@ export default function ResetPasswordForm() {
       nextErrors.confirmPassword = "Passwords do not match.";
     }
 
-    if (nextErrors.password || nextErrors.confirmPassword) {
+    if (
+      nextErrors.email ||
+      nextErrors.otp ||
+      nextErrors.password ||
+      nextErrors.confirmPassword
+    ) {
       setFieldErrors(nextErrors);
       return;
     }
@@ -44,7 +77,12 @@ export default function ResetPasswordForm() {
       const response = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password, confirmPassword }),
+        body: JSON.stringify({
+          email: normalizeEmail(email),
+          otp: cleanOtp,
+          password,
+          confirmPassword,
+        }),
       });
 
       const result: unknown = await response.json();
@@ -58,17 +96,19 @@ export default function ResetPasswordForm() {
           : "Could not update password.";
 
       if (!response.ok) {
-        setFormError(message);
+        if (typeof record.field === "string") {
+          setFieldErrors({ [record.field]: message });
+        } else {
+          setFormError(message);
+        }
         return;
       }
 
       setSuccessMessage(message);
       setPassword("");
       setConfirmPassword("");
-      const redirectTo =
-        typeof record.redirectTo === "string" ? record.redirectTo : "/account";
       setTimeout(() => {
-        router.replace(redirectTo);
+        router.replace("/signin");
         router.refresh();
       }, 900);
     } catch {
@@ -80,6 +120,55 @@ export default function ResetPasswordForm() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <div>
+        <label htmlFor="reset-email" className="mb-1.5 block text-sm font-medium">
+          Email address
+        </label>
+        <input
+          id="reset-email"
+          type="email"
+          autoComplete="email"
+          required
+          maxLength={254}
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="you@example.com"
+          aria-invalid={fieldErrors.email ? "true" : undefined}
+          className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm outline-none transition focus:border-teal-600 dark:border-white/10 dark:bg-[#111518] dark:focus:border-accent"
+        />
+        {fieldErrors.email && (
+          <p role="alert" className="mt-1.5 text-xs text-rose-600 dark:text-rose-300">
+            {fieldErrors.email}
+          </p>
+        )}
+      </div>
+
+      <div>
+        <label htmlFor="reset-otp" className="mb-1.5 block text-sm font-medium">
+          6-digit reset code
+        </label>
+        <input
+          id="reset-otp"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          required
+          maxLength={6}
+          value={otp}
+          onChange={(event) =>
+            setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))
+          }
+          placeholder="000000"
+          aria-invalid={fieldErrors.otp ? "true" : undefined}
+          className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-center font-mono text-xl font-semibold tracking-[0.35em] outline-none transition focus:border-teal-600 dark:border-white/10 dark:bg-[#111518] dark:focus:border-accent"
+        />
+        {fieldErrors.otp && (
+          <p role="alert" className="mt-1.5 text-xs text-rose-600 dark:text-rose-300">
+            {fieldErrors.otp}
+          </p>
+        )}
+      </div>
+
       <div>
         <PasswordInput
           id="reset-password"
@@ -131,7 +220,7 @@ export default function ResetPasswordForm() {
         disabled={submitting}
         className="min-h-12 w-full cursor-pointer rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-accent dark:text-[#08120f] dark:hover:bg-[#6ff5d4]"
       >
-        {submitting ? "Updating password…" : "Update password"}
+        {submitting ? "Updating password…" : "Reset password"}
       </button>
 
       {successMessage && (

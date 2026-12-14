@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { normalizeEmail, validateEmail } from "@/lib/auth/validation";
 
@@ -11,6 +12,7 @@ export default function ForgotPasswordForm({
   configured,
 }: ForgotPasswordFormProps) {
   const [email, setEmail] = useState("");
+  const [sentEmail, setSentEmail] = useState("");
   const [fieldError, setFieldError] = useState("");
   const [formError, setFormError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -26,6 +28,7 @@ export default function ForgotPasswordForm({
       return;
     }
 
+    const cleanEmail = normalizeEmail(email);
     setFieldError("");
     setFormError("");
     setSuccessMessage("");
@@ -35,7 +38,7 @@ export default function ForgotPasswordForm({
       const response = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizeEmail(email) }),
+        body: JSON.stringify({ email: cleanEmail }),
       });
 
       const result: unknown = await response.json();
@@ -45,13 +48,14 @@ export default function ForgotPasswordForm({
         "message" in result &&
         typeof result.message === "string"
           ? result.message
-          : "Unable to send reset link.";
+          : "Unable to send reset code.";
 
       if (!response.ok) {
         setFormError(message);
         return;
       }
 
+      setSentEmail(cleanEmail);
       setSuccessMessage(message);
     } catch {
       setFormError("Could not reach the password reset service. Try again.");
@@ -66,7 +70,7 @@ export default function ForgotPasswordForm({
         role="alert"
         className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-300/20 dark:bg-amber-300/10 dark:text-amber-200"
       >
-        Supabase authentication is not configured yet.
+        Authentication database is not configured yet.
       </p>
     );
   }
@@ -110,16 +114,22 @@ export default function ForgotPasswordForm({
         disabled={submitting}
         className="min-h-12 w-full cursor-pointer rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-accent dark:text-[#08120f] dark:hover:bg-[#6ff5d4]"
       >
-        {submitting ? "Sending reset link…" : "Send password reset link"}
+        {submitting ? "Sending reset code…" : "Send 6-digit reset code"}
       </button>
 
       {successMessage && (
-        <p
+        <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-200"
+          className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-200"
         >
-          {successMessage}
-        </p>
+          <p>{successMessage}</p>
+          <Link
+            href={`/reset-password?email=${encodeURIComponent(sentEmail)}`}
+            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-teal-700 px-4 text-xs font-semibold text-white no-underline transition hover:bg-teal-800 dark:bg-accent dark:text-[#08120f]"
+          >
+            Enter reset code →
+          </Link>
+        </div>
       )}
       {formError && (
         <p

@@ -4,14 +4,12 @@ import {
   isAuthRateLimited,
   isSameOrigin,
 } from "@/lib/auth/security";
-import {
-  getCurrentSessionProfile,
-  getSessionDbClient,
-} from "@/lib/auth/session";
+import { getCurrentSessionProfile } from "@/lib/auth/session";
 import {
   isWebPushConfigured,
   validatePushSubscriptionInput,
 } from "@/lib/push/web-push";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,8 +28,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
@@ -57,8 +55,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const db = await getSessionDbClient(sessionVia);
-  if (!db) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
       { message: "Database is not configured." },
       503,
@@ -68,7 +66,7 @@ export async function POST(request: NextRequest) {
   const now = new Date().toISOString();
   const userAgent = request.headers.get("user-agent")?.slice(0, 200) ?? null;
 
-  const { error: upsertError } = await db.from("push_subscriptions").upsert(
+  const { error: upsertError } = await admin.from("push_subscriptions").upsert(
     {
       user_id: profile.id,
       endpoint: subscription.endpoint,
@@ -87,16 +85,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  await db
-    .from("followers")
-    .upsert(
-      {
-        user_id: profile.id,
-        push_enabled: true,
-        updated_at: now,
-      },
-      { onConflict: "user_id" },
-    );
+  await admin.from("followers").upsert(
+    {
+      user_id: profile.id,
+      push_enabled: true,
+      updated_at: now,
+    },
+    { onConflict: "user_id" },
+  );
 
   return authJsonResponse(
     { message: "Browser push notifications enabled." },
@@ -109,13 +105,13 @@ export async function DELETE(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
-  const db = await getSessionDbClient(sessionVia);
-  if (!db) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
       { message: "Database is not configured." },
       503,
@@ -137,7 +133,7 @@ export async function DELETE(request: NextRequest) {
     // Allow empty body to remove all subscriptions for this user
   }
 
-  const query = db
+  const query = admin
     .from("push_subscriptions")
     .delete()
     .eq("user_id", profile.id);

@@ -1,20 +1,20 @@
 import type { NextRequest } from "next/server";
+import { issueAndSendEmailOtp } from "@/lib/auth/otp";
+import { hashPassword } from "@/lib/auth/password";
 import {
   authJsonResponse,
   getAuthClientIp,
-  getCanonicalSiteUrl,
   isAuthRateLimited,
   isSameOrigin,
 } from "@/lib/auth/security";
 import {
   evaluatePasswordPolicy,
-  getSafeNextPath,
   normalizeEmail,
   sanitizeFullName,
   validateEmail,
   validateFullName,
 } from "@/lib/auth/validation";
-import { createRouteSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,10 +27,10 @@ export async function POST(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const client = createRouteSupabaseClient(request);
-  if (!client) {
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
-      { message: "Authentication is not configured yet." },
+      { message: "Authentication database is not configured yet." },
       503,
     );
   }
@@ -60,7 +60,6 @@ export async function POST(request: NextRequest) {
   const password = typeof record.password === "string" ? record.password : "";
   const confirmPassword =
     typeof record.confirmPassword === "string" ? record.confirmPassword : "";
-  const rawNext = typeof record.next === "string" ? record.next : undefined;
 
   const fullNameError = validateFullName(rawFullName);
   if (fullNameError) {
@@ -92,94 +91,98 @@ export async function POST(request: NextRequest) {
 
   if (isAuthRateLimited("signup-email", email, SIGNUP_EMAIL_LIMIT)) {
     return authJsonResponse(
-      { message: "Too many attempts for this email. Please wait before trying again." },
+      {
+        message:
+          "Too many attempts for this email. Please wait before trying again.",
+      },
       429,
     );
   }
 
-  const siteUrl = getCanonicalSiteUrl(request);
-  const safeNext = getSafeNextPath(rawNext, "/account");
-  const emailRedirectTo = `${siteUrl}/auth/verify?next=${encodeURIComponent(safeNext)}`;
+  const { data: existing, error: lookupError } = await admin
+    .from("profiles")
+    .select("id, email_verified")
+    .eq("email", email)
+    .maybeSingle();
 
-  const { supabase, applyCookies } = client;
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: {
-        full_name: fullName,
-      },
-      emailRedirectTo,
-    },
-  });
-
-  if (error) {
-    const normalizedMessage = error.message.toLowerCase();
-    if (
-      error.code === "user_already_exists" ||
-      normalizedMessage.includes("already registered") ||
-      normalizedMessage.includes("already exists")
-    ) {
-      return applyCookies(
-        authJsonResponse(
-          {
-            message:
-              "An account with this email already exists. Please sign in or reset your password.",
-          },
-          409,
-        ),
-      );
-    }
-
-    if (error.status === 429) {
-      return applyCookies(
-        authJsonResponse(
-          { message: "Too many email requests. Please wait a moment and try again." },
-          429,
-        ),
-      );
-    }
-
-    return applyCookies(
-      authJsonResponse(
-        { message: "Could not complete registration. Please check your details and try again." },
-        400,
-      ),
+  if (lookupError) {
+    return authJsonResponse(
+      { message: "Could not check account status. Please try again." },
+      500,
     );
   }
 
-  // When email confirmation is enabled, Supabase returns an empty identities array
-  // for an already-registered confirmed account to prevent duplicate accounts.
-  if (
-    data.user &&
-    Array.isArray(data.user.identities) &&
-    data.user.identities.length === 0
-  ) {
-    return applyCookies(
-      authJsonResponse(
-        {
-          message:
-            "An account with this email already exists. Please sign in or reset your password.",
-        },
-        409,
-      ),
-    );
-  }
-
-  // Enforce email verification: if a session was issued before verification, revoke it.
-  if (data.session && !data.user?.email_confirmed_at) {
-    await supabase.auth.signOut({ scope: "local" });
-  }
-
-  return applyCookies(
-    authJsonResponse(
+  if (existing?.email_verified) {
+    return authJsonResponse(
       {
         message:
-          "Account created. Check your inbox for a verification email from hello@sujanroy.in to activate your account.",
-        requiresEmailVerification: true,
-        email,
+          "An account with this email already exists. Please sign in or reset your password.",
       },
-      201,
-    ),
+      409,
+    );
+  }
+
+  const passwordHash = hashPassword(password);
+  const now = new Date().toISOString();
+
+  if (existing) {
+    const { error: updateError } = await admin
+      .from("profiles")
+      .update({
+        full_name: fullName,
+        password_hash: passwordHash,
+        provider: "email",
+        email_verified: false,
+        updated_at: now,
+      })
+      .eq("id", existing.id);
+
+    if (updateError) {
+      return authJsonResponse(
+        { message: "Could not complete registration. Please try again." },
+        500,
+      );
+    }
+  } else {
+    const { error: insertError } = await admin.from("profiles").insert({
+      full_name: fullName,
+      email,
+      password_hash: passwordHash,
+      provider: "email",
+      role: "user",
+      email_verified: false,
+      created_at: now,
+      updated_at: now,
+    });
+
+    if (insertError) {
+      return authJsonResponse(
+        { message: "Could not complete registration. Please try again." },
+        500,
+      );
+    }
+  }
+
+  const otpResult = await issueAndSendEmailOtp({
+    email,
+    fullName,
+    purpose: "signup_verify",
+  });
+
+  if (!otpResult.ok) {
+    return authJsonResponse(
+      { message: otpResult.message },
+      otpResult.status,
+    );
+  }
+
+  return authJsonResponse(
+    {
+      message:
+        "We sent a 6-digit verification code to your email from hello@sujanroy.in. Enter it below to verify your account.",
+      requiresOtpVerification: true,
+      email,
+    },
+    201,
   );
 }

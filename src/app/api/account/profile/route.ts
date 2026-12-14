@@ -11,7 +11,6 @@ import {
   validateFullName,
 } from "@/lib/auth/validation";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { createRouteSupabaseClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,8 +31,8 @@ export async function PATCH(request: NextRequest) {
     return authJsonResponse({ message: "This request is not allowed." }, 403);
   }
 
-  const { profile, sessionVia } = await getCurrentSessionProfile();
-  if (!profile || !sessionVia) {
+  const { profile } = await getCurrentSessionProfile();
+  if (!profile) {
     return authJsonResponse({ message: "Authentication required." }, 401);
   }
 
@@ -76,58 +75,19 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const fullName = sanitizeFullName(rawFullName);
-  const avatarUrl = avatarValidation.value;
-  const updatedAt = new Date().toISOString();
-
-  if (sessionVia === "oauth_cookie") {
-    const admin = createAdminSupabaseClient();
-    if (!admin) {
-      return authJsonResponse(
-        { message: "Database is not configured." },
-        503,
-      );
-    }
-
-    const { data: updatedProfile, error: updateError } = await admin
-      .from("profiles")
-      .update({
-        full_name: fullName,
-        avatar_url: avatarUrl,
-        updated_at: updatedAt,
-      })
-      .eq("id", profile.id)
-      .select(
-        "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
-      )
-      .single();
-
-    if (updateError || !updatedProfile) {
-      return authJsonResponse(
-        { message: "Could not save profile changes. Please try again." },
-        500,
-      );
-    }
-
+  const admin = createAdminSupabaseClient();
+  if (!admin) {
     return authJsonResponse(
-      {
-        message: "Profile updated successfully.",
-        profile: updatedProfile,
-      },
-      200,
-    );
-  }
-
-  const client = createRouteSupabaseClient(request);
-  if (!client) {
-    return authJsonResponse(
-      { message: "Authentication is not configured yet." },
+      { message: "Database is not configured." },
       503,
     );
   }
 
-  const { supabase, applyCookies } = client;
-  const { data: updatedProfile, error: updateError } = await supabase
+  const fullName = sanitizeFullName(rawFullName);
+  const avatarUrl = avatarValidation.value;
+  const updatedAt = new Date().toISOString();
+
+  const { data: updatedProfile, error: updateError } = await admin
     .from("profiles")
     .update({
       full_name: fullName,
@@ -141,28 +101,17 @@ export async function PATCH(request: NextRequest) {
     .single();
 
   if (updateError || !updatedProfile) {
-    return applyCookies(
-      authJsonResponse(
-        { message: "Could not save profile changes. Please try again." },
-        500,
-      ),
+    return authJsonResponse(
+      { message: "Could not save profile changes. Please try again." },
+      500,
     );
   }
 
-  await supabase.auth.updateUser({
-    data: {
-      full_name: fullName,
-      avatar_url: avatarUrl,
+  return authJsonResponse(
+    {
+      message: "Profile updated successfully.",
+      profile: updatedProfile,
     },
-  });
-
-  return applyCookies(
-    authJsonResponse(
-      {
-        message: "Profile updated successfully.",
-        profile: updatedProfile,
-      },
-      200,
-    ),
+    200,
   );
 }

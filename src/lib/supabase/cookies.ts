@@ -1,18 +1,14 @@
-import type { CookieOptions } from "@supabase/ssr";
+export interface AuthCookieOptions {
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: "lax" | "strict" | "none";
+  path: string;
+  maxAge?: number;
+}
 
-export const AUTH_COOKIE_OPTIONS = {
+export const AUTH_COOKIE_OPTIONS: AuthCookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite: "lax" as const,
+  sameSite: "lax",
   path: "/",
 };
-
-export function buildAuthCookieOptions(options?: CookieOptions): CookieOptions {
-  return {
-    ...options,
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: options?.path ?? "/",
-  };
-}
