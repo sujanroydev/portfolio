@@ -1,3 +1,5 @@
+export type UserRole = "user" | "owner";
+
 export interface Profile {
   id: string;
   google_id?: string | null;
@@ -5,6 +7,7 @@ export interface Profile {
   email: string | null;
   avatar_url: string | null;
   provider: string | null;
+  role: UserRole;
   email_verified?: boolean;
   last_sign_in_at?: string | null;
   created_at: string;

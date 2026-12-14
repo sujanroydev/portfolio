@@ -23,6 +23,7 @@ export async function GET() {
         email: profile.email,
         avatarUrl: profile.avatar_url,
         provider: profile.provider,
+        role: profile.role,
       },
       unreadNotifications,
     },

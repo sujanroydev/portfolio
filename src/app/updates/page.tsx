@@ -82,6 +82,7 @@ export default async function UpdatesPage() {
         email: profile.email,
         avatarUrl: profile.avatar_url,
         provider: profile.provider,
+        role: profile.role,
       }
     : null;
 

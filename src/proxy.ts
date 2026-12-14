@@ -9,7 +9,7 @@ import {
 } from "@/lib/supabase/cookies";
 import { isUserEmailVerified } from "@/lib/supabase/server";
 
-const PROTECTED_PREFIXES = ["/account"];
+const PROTECTED_PREFIXES = ["/account", "/owner"];
 const AUTH_GUEST_ONLY_PATHS = ["/signin", "/signup", "/forgot-password"];
 
 function matchesPrefix(pathname: string, prefixes: string[]): boolean {

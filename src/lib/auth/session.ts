@@ -211,6 +211,10 @@ export async function getSessionDbClient(
   return await createServerSupabaseClient();
 }
 
+export function isOwnerProfile(profile: Profile | null | undefined): boolean {
+  return profile?.role === "owner";
+}
+
 export async function getCurrentSessionProfile(): Promise<{
   configured: boolean;
   profile: Profile | null;
@@ -236,7 +240,7 @@ export async function getCurrentSessionProfile(): Promise<{
     const { data: profile } = await admin
       .from("profiles")
       .select(
-        "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+        "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
       )
       .eq("id", verifiedOAuth.userId)
       .maybeSingle();
@@ -304,7 +308,7 @@ export async function getCurrentSessionProfile(): Promise<{
   const { data: dbProfile } = await supabase
     .from("profiles")
     .select(
-      "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+      "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
     )
     .eq("id", user.id)
     .maybeSingle();
@@ -332,6 +336,7 @@ export async function getCurrentSessionProfile(): Promise<{
     email: user.email ?? null,
     avatar_url: metadataAvatar,
     provider: authProvider,
+    role: "user",
     email_verified: true,
     created_at: user.created_at,
     updated_at: user.updated_at ?? user.created_at,

@@ -160,7 +160,7 @@ export async function upsertGoogleProfileInSupabase(
   const { data: byGoogleId } = await admin
     .from("profiles")
     .select(
-      "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+      "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
     )
     .eq("google_id", googleUser.sub)
     .maybeSingle();
@@ -170,7 +170,7 @@ export async function upsertGoogleProfileInSupabase(
     const { data: byEmail } = await admin
       .from("profiles")
       .select(
-        "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+        "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
       )
       .eq("email", googleUser.email)
       .maybeSingle();
@@ -192,7 +192,7 @@ export async function upsertGoogleProfileInSupabase(
       })
       .eq("id", existing.id)
       .select(
-        "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+        "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
       )
       .single();
 
@@ -217,7 +217,7 @@ export async function upsertGoogleProfileInSupabase(
       updated_at: now,
     })
     .select(
-      "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+      "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
     )
     .single();
 

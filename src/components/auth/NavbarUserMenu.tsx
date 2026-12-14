@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { UserNotification } from "@/types/auth";
+import type { UserNotification, UserRole } from "@/types/auth";
 
 export interface NavbarUserSummary {
   id: string;
@@ -11,6 +11,7 @@ export interface NavbarUserSummary {
   email: string | null;
   avatarUrl: string | null;
   provider: string | null;
+  role?: UserRole | null;
 }
 
 interface NavbarUserMenuProps {
@@ -312,6 +313,19 @@ export default function NavbarUserMenu({
           </div>
 
           <div className="space-y-1 p-2">
+            {user.role === "owner" && (
+              <Link
+                href="/owner/updates"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold text-accent no-underline transition hover:bg-accent/10"
+              >
+                <span>Send Update (Owner)</span>
+                <span aria-hidden="true" className="text-xs">
+                  →
+                </span>
+              </Link>
+            )}
             <Link
               href="/updates"
               role="menuitem"

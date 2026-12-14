@@ -98,7 +98,7 @@ export async function PATCH(request: NextRequest) {
       })
       .eq("id", profile.id)
       .select(
-        "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+        "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
       )
       .single();
 
@@ -136,7 +136,7 @@ export async function PATCH(request: NextRequest) {
     })
     .eq("id", profile.id)
     .select(
-      "id, google_id, full_name, email, avatar_url, provider, email_verified, last_sign_in_at, created_at, updated_at",
+      "id, google_id, full_name, email, avatar_url, provider, role, email_verified, last_sign_in_at, created_at, updated_at",
     )
     .single();
 
